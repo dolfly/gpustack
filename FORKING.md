@@ -41,6 +41,8 @@ git push origin upstream/main:main
 - 镜像 tag 与 release tag 一致：`ghcr.io/dolfly/gpustack:<tag>`。
 - 首个版本：`v2.3.1-fix.1`（流水线验证版，镜像内容 ≡ 上游 `v2.3.1`，不含 fork 代码改动）。
 
+> **构建版本钉扎**：`-fix.N` 不是合法 PEP 440 版本号，且上游 UI 资源站没有 `-fix.N` 对应的 UI 归档。因此发布流水线会把**构建版本钉扎到上游基版本**（`v2.3.1-fix.1` → 构建 `VERSION=v2.3.1`），使产物代码 / UI / 版本号都与上游基版本一致；`-fix.N` 只体现在 git tag 与镜像 tag 上。`pack/Dockerfile` 新增的 `ARG VERSION` 在未传时为 no-op（上游构建行为不变）。
+
 ## 发版流程（顺序固定）
 
 1. fix 合入 `dev`。
