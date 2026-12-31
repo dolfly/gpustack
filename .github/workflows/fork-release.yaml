@@ -57,6 +57,12 @@ jobs:
           if [[ "${{ github.ref_type }}" == "tag" ]]; then
             # Release tag v2.3.1-fix.1 -> image tag v2.3.1-fix.1
             TAG="${{ github.ref_name }}"
+            # Base upstream version: v2.3.1-fix.1 -> v2.3.1. The build pins the
+            # package version (and UI asset tag) to this valid PEP 440 version,
+            # so a -fix.N tag produces an image identical to the upstream base
+            # release instead of failing on a non-existent '-fix.N' UI archive.
+            BASE_VERSION="${TAG%-fix.*}"
+            echo "version=${BASE_VERSION}" >> "${GITHUB_OUTPUT}"
           elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             TAG="${{ github.event.inputs.tag }}"
           else
@@ -131,6 +137,7 @@ jobs:
             PYTHON_VERSION=${{ env.PYTHON_VERSION }}
             GPUSTACK_RUNTIME_DOCKER_MIRRORED_NAME_FILTER_LABELS=${{ steps.labels.outputs.filter }}
             GIT_COMMIT=${{ github.sha }}
+            VERSION=${{ steps.tag.outputs.version }}
           labels: |
             ${{ steps.labels.outputs.labels }}
           tags: |

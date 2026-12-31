@@ -603,6 +603,12 @@ EOF
 
 ARG UI_DOWNLOAD=true
 
+# Optional: pin the package version (and the matching UI asset tag) during the
+# build. Left empty (the default), hack/lib/version.sh derives the version from
+# the git tag. Fork releases pass the base upstream version here (e.g.
+# VERSION=v2.3.1 for tag v2.3.1-fix.1) so that `make build` produces a valid
+# PEP 440 version and downloads the upstream UI archive that actually exists.
+
 # Helm is a build dependency, not a runtime one: hack/install.sh packages the
 # GPUStack chart into the UI's static tree, which the server then serves to a
 # registered cluster's bootstrap Job. It is borrowed from the operator image for
@@ -620,6 +626,7 @@ RUN --mount=type=cache,target=/root/.cache \
     export UV_SYSTEM_PYTHON=1
     export UV_LINK_MODE=copy
     export UI_DOWNLOAD=${UI_DOWNLOAD}
+    export VERSION=${VERSION}
 
     # Build GPUStack with runtime dependencies. The docs stage installs its own.
     cd /workspace/gpustack \
