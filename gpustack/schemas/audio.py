@@ -1,5 +1,6 @@
 import math
 import re
+import struct
 from typing import Any, Mapping, Optional
 
 from gpustack.schemas.model_usage import USAGE_QUANTITY_MAX
@@ -126,3 +127,68 @@ def audio_ms_to_optional_seconds(duration_ms: Optional[int]) -> Optional[float]:
     if duration_ms <= 0:
         return 0.0
     return round(duration_ms / 1000.0, 2)
+
+
+# --- WAV header correction -------------------------------------------------
+#
+# VoxBox 0.0.21 hard-codes a 22.05 kHz WAV header in its CosyVoice backend
+# (``cosyvoice.py``), but CosyVoice2 synthesizes natively at 24 kHz. Until the
+# upstream backend is fixed, the proxy rewrites the WAV header so the audio
+# plays back at the correct rate instead of ~8.8% slow/low.
+
+
+def _locate_wav_fmt_chunk(data: bytes) -> Optional[int]:
+    """Return the byte offset of the ``fmt `` chunk payload, or ``None``.
+
+    A RIFF/WAVE file is a sequence of chunks: a 4-byte id, a 4-byte
+    little-endian size, then ``size`` bytes of payload (padded to an even
+    length). The ``fmt `` chunk payload holds the sample-rate and byte-rate
+    fields this helper corrects.
+    """
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return None
+    offset = 12
+    while offset + 8 <= len(data):
+        chunk_id = data[offset : offset + 4]
+        size = struct.unpack_from("<I", data, offset + 4)[0]
+        if chunk_id == b"fmt ":
+            return offset + 8
+        offset += 8 + size + (size & 1)
+    return None
+
+
+def rewrite_wav_sample_rate(
+    data: bytes,
+    target_rate: int,
+    *,
+    expected_rate: Optional[int] = None,
+) -> bytes:
+    """Rewrite a PCM WAV header's sample rate (and derived byte rate).
+
+    Corrects the VoxBox CosyVoice2 bug where the header claims
+    ``expected_rate`` (22.05 kHz) although the samples are ``target_rate``
+    (24 kHz). Only rewrites when the header currently carries ``expected_rate``,
+    so already-correct or unrelated audio is left untouched. Returns ``data``
+    unchanged when the payload is not a parseable PCM WAV or the sample rate
+    does not match.
+    """
+    if expected_rate is None or not data:
+        return data
+    try:
+        fmt_data = _locate_wav_fmt_chunk(data)
+        if fmt_data is None or fmt_data + 16 > len(data):
+            return data
+        # fmt payload layout: audio_format(u16) channels(u16) sample_rate(u32)
+        # byte_rate(u32) block_align(u16) bits_per_sample(u16)
+        if struct.unpack_from("<H", data, fmt_data)[0] != 1:  # PCM only
+            return data
+        if struct.unpack_from("<I", data, fmt_data + 4)[0] != expected_rate:
+            return data
+        block_align = struct.unpack_from("<H", data, fmt_data + 12)[0]
+        byte_rate = target_rate * block_align
+        rewritten = bytearray(data)
+        struct.pack_into("<I", rewritten, fmt_data + 4, target_rate)
+        struct.pack_into("<I", rewritten, fmt_data + 8, byte_rate)
+        return bytes(rewritten)
+    except (struct.error, ValueError, OverflowError):
+        return data

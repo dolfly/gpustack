@@ -35,6 +35,7 @@ from gpustack.routes.model_common import build_category_conditions
 from gpustack.schemas.audio import (
     AUDIO_SPEECH_ENDPOINTS,
     parse_audio_speech_characters,
+    rewrite_wav_sample_rate,
 )
 from gpustack.schemas.images import IMAGE_GENERATION_ENDPOINTS, ImageRequestParams
 from gpustack.schemas.config import ModelInstanceProxyModeEnum
@@ -83,6 +84,11 @@ from gpustack.gateway.utils import (
 logger = logging.getLogger(__name__)
 
 _STREAM_BOOL = TypeAdapter(bool)
+
+# VoxBox 0.0.21 writes a hard-coded 22.05 kHz WAV header for CosyVoice2 audio
+# that is natively 24 kHz. The proxy corrects the header on the way out.
+_VOXBOX_COSYVOICE_BUGGY_RATE = 22050
+_COSYVOICE2_NATIVE_RATE = 24000
 
 
 # A worker that is down or unroutable fails the connect quickly; the total
@@ -525,7 +531,7 @@ async def proxy_request_by_model(
                     raise_on_error=False,
                 ),
             )
-            return _worker_response(result)
+            return _worker_response(result, model=model, endpoint=endpoint)
     except HTTPException as exc:
         raise OpenAIAPIException(
             status_code=exc.status_code, reason="InvalidRequest", message=exc.detail
@@ -550,10 +556,19 @@ async def proxy_request_by_model(
 
 def _worker_response(
     result: Optional[Tuple[aiohttp.ClientResponse, Optional[bytes]]],
+    *,
+    model: Optional[Model] = None,
+    endpoint: Optional[str] = None,
 ) -> Response:
     if result is None:
         return Response(status_code=499)
     resp, body = result
+    if body and endpoint in AUDIO_SPEECH_ENDPOINTS and _is_cosyvoice2_model(model):
+        body = rewrite_wav_sample_rate(
+            body,
+            _COSYVOICE2_NATIVE_RATE,
+            expected_rate=_VOXBOX_COSYVOICE_BUGGY_RATE,
+        )
     # aiohttp has decoded the body. Forward only end-to-end headers that
     # still describe the returned content and let Starlette set its length.
     return Response(
@@ -561,6 +576,20 @@ def _worker_response(
         headers=_worker_response_headers(resp.headers),
         content=body,
     )
+
+
+def _is_cosyvoice2_model(model: Optional[Model]) -> bool:
+    """Return True when the deployed model is CosyVoice2 (native 24 kHz TTS)."""
+    if model is None:
+        return False
+    for value in (
+        getattr(model, "name", None),
+        getattr(model, "model_scope_model_id", None),
+        getattr(model, "huggingface_repo_id", None),
+    ):
+        if isinstance(value, str) and "cosyvoice2" in value.lower():
+            return True
+    return False
 
 
 def _check_assistant_deployment(
