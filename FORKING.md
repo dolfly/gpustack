@@ -9,6 +9,15 @@
 | `main` | 上游镜像 | 只接收 `gpustack/gpustack` 的上游同步；**永不**提交 fork 自有改动，**永不**直推、**永不** force |
 | `dev` | fix + release 线 | 所有 fork 自有修复与发版都落 `dev`；release tag 从 `dev` 相关提交打 |
 
+## CI 触发覆盖（dev 线）
+
+fork 的 `dev` 线默认不认上游工作流的触发分支（上游 `pr.yml` / `ci.yml` 只认 `main` / `v*-dev`），导致以 `dev` 为 base 的 PR 没有任何 checks。已在下游 fork 的 `.github/workflows/pr.yml` 与 `ci.yml` 中把 `dev` 加入触发分支：
+
+- `pr.yml`（PR Checking）：`pull_request.branches` 增加 `dev` → 以 `dev` 为 base 的 PR 跑 lint/test/build/guardrails。
+- `ci.yml`（CI lint/test/build）：`push.branches` 增加 `dev` → `dev` 线提交/合入跑 lint/test。
+- `fork-release.yaml` 触发保持不变（push `dev` 自测 + `v*-fix.*` tag 发布 + `workflow_dispatch`）。
+- 上游 `main` / `v*-dev` 的触发行为不变；这些改动只落在 fork 的 `dev`，不随上游同步回 `main`。
+
 ## 上游同步（`main` 对齐上游）
 
 本 fork 的 `main` 与上游 `gpustack/gpustack` 的 `main` / `v*-dev` 维护分支的对齐方式：

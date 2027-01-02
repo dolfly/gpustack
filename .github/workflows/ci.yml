@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - "v*-dev"
+      - dev
     tags: ["*.*.*"]
     paths-ignore:
       - "mkdocs.yml"
