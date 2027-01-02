@@ -1168,10 +1168,14 @@ class ActiveRecordMixin(ImmutableFieldsMixin):
             if update:
                 for k, v in update.items():
                     setattr(obj, k, v)
-        elif isinstance(source, SQLModel):
-            obj = cls.from_orm(source, update=update)
-        elif isinstance(source, dict):
-            obj = cls.parse_obj(source, update=update)
+        elif isinstance(source, (SQLModel, dict)):
+            # SQLModel 0.0.68 removed `from_orm`/`parse_obj` (the only place
+            # the `update` override lived); on a freshly-built image the call
+            # fell through to pydantic v2's deprecated `BaseModel.parse_obj`,
+            # which rejects `update`, breaking every dict-sourced `create`
+            # (e.g. POST /v2/models). `model_validate` keeps the `update`
+            # override across old and new SQLModel releases.
+            obj = cls.model_validate(source, update=update)
         return obj
 
     async def _refresh_related_objects(self, session: AsyncSession):
